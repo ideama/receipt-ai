@@ -2,13 +2,14 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
-import { FileSpreadsheet, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Trash2, Camera } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard-header";
 import { UploadZone } from "@/components/upload-zone";
 import { ReceiptCard, type ReceiptData } from "@/components/receipt-card";
 import { ReceiptsTable } from "@/components/receipts-table";
 import { DestinationsPanel, DEFAULT_SHEET_URL, DEFAULT_DRIVE_URL } from "@/components/destinations-panel";
 import { Button } from "@/components/ui/button";
+import { CameraCapture } from "@/components/camera-capture";
 
 interface AppReceiptData extends Omit<ReceiptData, 'status'> {
   file: File;
@@ -20,6 +21,7 @@ interface AppReceiptData extends Omit<ReceiptData, 'status'> {
 export default function ReceiptDashboard() {
   const { data: session } = useSession();
   const [receipts, setReceipts] = useState<AppReceiptData[]>([]);
+  const [showCamera, setShowCamera] = useState(false);
   
   // Destination state
   const [sheetId, setSheetId] = useState("");
@@ -215,6 +217,17 @@ export default function ReceiptDashboard() {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Camera overlay — renders on top of everything */}
+      {showCamera && session && (
+        <CameraCapture
+          onImageReady={(file) => {
+            setShowCamera(false);
+            handleFilesSelected([file]);
+          }}
+          onClose={() => setShowCamera(false)}
+        />
+      )}
+
       <DashboardHeader user={session?.user || null} onSignIn={() => signIn('google')} onSignOut={() => signOut()} />
       
       <main className="mx-auto max-w-6xl px-4 py-8">
@@ -264,13 +277,23 @@ export default function ReceiptDashboard() {
 
             <section>
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-foreground">Upload Receipts</h2>
-                {readyReceipts.length > 0 && (
-                  <Button onClick={handleExportAll} variant="outline" size="sm" className="gap-2">
-                    <FileSpreadsheet className="h-4 w-4" />
-                    Export All to Sheets ({readyReceipts.length})
+                <h2 className="text-lg font-semibold text-foreground">レシートをアップロード</h2>
+                <div className="flex items-center gap-2">
+                  {readyReceipts.length > 0 && (
+                    <Button onClick={handleExportAll} variant="outline" size="sm" className="gap-2">
+                      <FileSpreadsheet className="h-4 w-4" />
+                      一括保存 ({readyReceipts.length})
+                    </Button>
+                  )}
+                  <Button
+                    onClick={() => setShowCamera(true)}
+                    size="sm"
+                    className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
+                  >
+                    <Camera className="h-4 w-4" />
+                    カメラ撮影
                   </Button>
-                )}
+                </div>
               </div>
               <UploadZone onFilesSelected={handleFilesSelected} />
             </section>

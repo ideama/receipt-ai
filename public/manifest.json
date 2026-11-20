@@ -1,9 +1,10 @@
 {
-  "name": "Receipt Automation",
+  "name": "ReceiptAI - レシート自動仕訳",
   "short_name": "ReceiptAI",
-  "description": "Upload and manage receipts easily.",
+  "description": "レシートを撮影してAIが自動で仕訳カテゴリーを提案。Google Sheetsへ一括エクスポート。",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#0a0a1a",
   "theme_color": "#0a0a1a",
   "icons": [

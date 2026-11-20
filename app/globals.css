@@ -131,3 +131,14 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Camera scan line animation */
+@keyframes scan {
+  0%, 100% { transform: translateY(0); opacity: 0.8; }
+  50% { transform: translateY(calc(100vh * 0.7 - 2px)); opacity: 0.4; }
+}
+
+/* Safe area for iPhone bottom */
+.safe-area-bottom {
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
