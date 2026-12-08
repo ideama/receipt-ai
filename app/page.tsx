@@ -21,7 +21,7 @@ interface AppReceiptData extends Omit<ReceiptData, 'status'> {
 export default function ReceiptDashboard() {
   const { data: session } = useSession();
   const [receipts, setReceipts] = useState<AppReceiptData[]>([]);
-  const [showCamera, setShowCamera] = useState(false);
+  const [showCamera, setShowCamera] = useState(true);
   
   // Destination state
   const [sheetId, setSheetId] = useState("");

@@ -2,7 +2,6 @@
 
 import { useRef, useState, useCallback, useEffect } from "react";
 import { Camera, ImagePlus, RotateCcw, Check, Loader2, X, ScanLine } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
 interface CameraCaptureProps {
   onImageReady: (file: File) => void;
@@ -41,10 +40,13 @@ export function CameraCapture({ onImageReady, onClose }: CameraCaptureProps) {
     }
   }, []);
 
-  const startCamera = useCallback(async (facing: "environment" | "user" = "environment") => {
+  const startCamera = useCallback(async (facing: "environment" | "user" = "environment", silentOnError = false) => {
     setError(null);
     stopCamera();
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Camera API unavailable");
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: facing,
@@ -54,27 +56,94 @@ export function CameraCapture({ onImageReady, onClose }: CameraCaptureProps) {
         audio: false,
       });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
       setState("live");
     } catch (err) {
       console.error("[camera] getUserMedia error:", err);
-      setError("カメラへのアクセスが許可されていません。設定から許可してください。");
+      if (!silentOnError) {
+        setError("カメラへのアクセスが許可されていません。ブラウザの設定から許可してください。");
+      }
       setState("init");
     }
   }, [stopCamera]);
 
-  // Cleanup on unmount
+  // Attach MediaStream once the <video> element is mounted in "live" state
   useEffect(() => {
+    if (state === "live" && videoRef.current && streamRef.current) {
+      const video = videoRef.current;
+      if (video.srcObject !== streamRef.current) {
+        video.srcObject = streamRef.current;
+        video.play().catch((err) => console.error("[camera] video.play error:", err));
+      }
+    }
+  }, [state]);
+
+  // Attempt auto-start camera on mount; falls back silently to big button if gesture is required
+  useEffect(() => {
+    startCamera("environment", true);
     return () => stopCamera();
-  }, [stopCamera]);
+  }, [startCamera, stopCamera]);
+
+  const runAICrop = useCallback(async (dataUrl: string) => {
+    try {
+      const base64 = dataUrl.split(",")[1];
+      const res = await fetch("/api/crop-receipt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64, mimeType: "image/jpeg" }),
+      });
+      const bounds = await res.json();
+      setCropBounds(bounds);
+
+      if (!bounds.found) {
+        setCroppedDataUrl(dataUrl);
+        setState("confirm");
+        return;
+      }
+
+      // Perform the actual crop using canvas
+      const img = new Image();
+      img.onload = () => {
+        const canvas = canvasRef.current;
+        if (!canvas) {
+          setCroppedDataUrl(dataUrl);
+          setState("confirm");
+          return;
+        }
+        const xPct = Math.max(0, Math.min(95, Number(bounds.x) || 0));
+        const yPct = Math.max(0, Math.min(95, Number(bounds.y) || 0));
+        const wPct = Math.max(5, Math.min(100 - xPct, Number(bounds.width) || 100));
+        const hPct = Math.max(5, Math.min(100 - yPct, Number(bounds.height) || 100));
+
+        const srcX = (xPct / 100) * img.naturalWidth;
+        const srcY = (yPct / 100) * img.naturalHeight;
+        const srcW = (wPct / 100) * img.naturalWidth;
+        const srcH = (hPct / 100) * img.naturalHeight;
+
+        canvas.width = srcW;
+        canvas.height = srcH;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
+        const cropped = canvas.toDataURL("image/jpeg", 0.95);
+        setCroppedDataUrl(cropped);
+        setState("confirm");
+      };
+      img.onerror = () => {
+        setCroppedDataUrl(dataUrl);
+        setState("confirm");
+      };
+      img.src = dataUrl;
+    } catch (err) {
+      console.error("[camera] AI crop error:", err);
+      // Fallback: use original image
+      setCroppedDataUrl(dataUrl);
+      setState("confirm");
+    }
+  }, []);
 
   const handleCapture = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas) return;
+    if (!video || !canvas || video.videoWidth === 0) return;
 
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -88,44 +157,7 @@ export function CameraCapture({ onImageReady, onClose }: CameraCaptureProps) {
 
     // Start AI crop detection
     runAICrop(dataUrl);
-  }, [stopCamera]);
-
-  const runAICrop = useCallback(async (dataUrl: string) => {
-    try {
-      const base64 = dataUrl.split(",")[1];
-      const res = await fetch("/api/crop-receipt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: base64, mimeType: "image/jpeg" }),
-      });
-      const bounds = await res.json();
-      setCropBounds(bounds);
-
-      // Perform the actual crop using canvas
-      const img = new Image();
-      img.onload = () => {
-        const canvas = canvasRef.current!;
-        const srcX = (bounds.x / 100) * img.naturalWidth;
-        const srcY = (bounds.y / 100) * img.naturalHeight;
-        const srcW = (bounds.width / 100) * img.naturalWidth;
-        const srcH = (bounds.height / 100) * img.naturalHeight;
-
-        canvas.width = srcW;
-        canvas.height = srcH;
-        const ctx = canvas.getContext("2d")!;
-        ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, srcW, srcH);
-        const cropped = canvas.toDataURL("image/jpeg", 0.95);
-        setCroppedDataUrl(cropped);
-        setState("confirm");
-      };
-      img.src = dataUrl;
-    } catch (err) {
-      console.error("[camera] AI crop error:", err);
-      // Fallback: use original image
-      setCroppedDataUrl(dataUrl);
-      setState("confirm");
-    }
-  }, []);
+  }, [stopCamera, runAICrop]);
 
   const handleConfirm = useCallback(() => {
     const dataUrl = croppedDataUrl || capturedDataUrl;
@@ -138,8 +170,8 @@ export function CameraCapture({ onImageReady, onClose }: CameraCaptureProps) {
     setCapturedDataUrl(null);
     setCroppedDataUrl(null);
     setCropBounds(null);
-    setState("init");
-  }, []);
+    startCamera(facingMode);
+  }, [facingMode, startCamera]);
 
   const handleUseOriginal = useCallback(() => {
     if (!capturedDataUrl) return;
@@ -147,9 +179,23 @@ export function CameraCapture({ onImageReady, onClose }: CameraCaptureProps) {
     onImageReady(file);
   }, [capturedDataUrl, onImageReady]);
 
-  const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileInput = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    let file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const isHEIC = ext === "heic" || ext === "heif" || file.type === "image/heic" || file.type === "image/heif";
+    if (isHEIC) {
+      try {
+        const heic2any = (await import("heic2any")).default;
+        const convertedBlob = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.85 });
+        const blob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
+        file = new File([blob], file.name.replace(/\.(heic|heif)$/i, ".jpg"), { type: "image/jpeg" });
+      } catch {
+        // fallback to original file
+      }
+    }
 
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -184,13 +230,14 @@ export function CameraCapture({ onImageReady, onClose }: CameraCaptureProps) {
         onChange={handleFileInput}
       />
 
-      {/* Close button */}
+      {/* Close / Return to Dashboard button */}
       {onClose && (
         <button
           onClick={() => { stopCamera(); onClose(); }}
-          className="absolute top-4 right-4 z-10 rounded-full bg-black/50 p-2 text-white"
+          className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 z-10 flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-2 text-xs font-medium text-white backdrop-blur-sm border border-white/20 active:scale-95 transition-transform"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
+          UIに戻る
         </button>
       )}
 
